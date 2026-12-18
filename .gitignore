@@ -1,0 +1,22 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+
+# pesos do Time-LLM (cerca de 26 GB; a pasta fica no git, vazia) e cache de downloads
+resultados/checkpoints/*
+!resultados/checkpoints/.gitkeep
+dados/cache/
+
+# auxiliares do LaTeX
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+
+# notícias (textos de terceiros, não redistribuídos): coletadas por cos838.noticias
+dados/noticias/

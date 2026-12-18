@@ -1,0 +1,23 @@
+# Café arábica B3 (ICF). Replicação: mesmo protocolo de milho e boi, configurações congeladas antes de ver dados.
+ativo = "cafe"
+nome = "café arábica B3 (ICF)"
+b3_produto = "ICF"
+tamanho_contrato = 100          # sacas de 60 kg por contrato
+unidade = "US$/saca"
+dia_vencimento = "ultimo_util"  # aproximação (o ICF vence alguns dias úteis antes do fim do mês); só afeta dias_venc
+descricao_llm = "the B3 arabica coffee futures contract (ICF, Brazil)"
+
+[[contexto]]
+nome = "ret_ice_brl"
+tipo = "yahoo_brl"
+serie = "KC=F"
+rotulo = "ICE New York arabica coffee futures return in BRL on the previous session"
+
+[[contexto]]
+nome = "var_ptax"
+tipo = "ptax"
+rotulo = "USD/BRL PTAX change on the previous day"
+
+[b0]
+feats = ["ret_ice_brl", "ret1", "ret5", "vol20", "var_ptax", "mes_sen", "mes_cos", "dias_venc"]
+regras_contexto = [{ nome = "ice_brl", feature = "ret_ice_brl", rotulo = 'ICE café em R$' }]

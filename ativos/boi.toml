@@ -1,0 +1,37 @@
+# Boi gordo B3 (BGI).
+ativo = "boi"
+nome = "boi gordo B3 (BGI)"
+b3_produto = "BGI"
+tamanho_contrato = 330          # arrobas por contrato
+unidade = "R$/@"
+dia_vencimento = "ultimo_util"  # vence no último dia útil do mês do contrato
+descricao_llm = "the B3 live cattle futures contract (BGI, Brazil; boi gordo)"
+
+[[contexto]]
+nome = "ret_le_brl"
+tipo = "yahoo_brl"
+serie = "LE=F"
+rotulo = "CME live cattle futures return in BRL on the previous session"
+
+[[contexto]]
+nome = "ret_gf_brl"
+tipo = "yahoo_brl"
+serie = "GF=F"
+rotulo = "CME feeder cattle futures return in BRL on the previous session"
+
+[[contexto]]
+nome = "var_ptax"
+tipo = "ptax"
+rotulo = "USD/BRL PTAX change on the previous day"
+
+[[contexto]]
+nome = "ret_milho_b3"
+tipo = "b3_ret"
+ativo_ref = "milho"
+rotulo = "B3 corn futures return (feed cost) on the previous session"
+
+[b0]
+# features do meta-labeling, nesta ordem
+feats = ["ret_le_brl", "ret_gf_brl", "ret1", "ret5", "vol20", "var_ptax", "ret_milho_b3", "mes_sen", "mes_cos", "dias_venc"]
+# regras primárias candidatas, além de momento_1, momento_5 e sazonal: sinal de uma feature de contexto
+regras_contexto = [{ nome = "cme_boi_brl", feature = "ret_le_brl", rotulo = 'CME boi vivo em R$' }]

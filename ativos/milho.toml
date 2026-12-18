@@ -1,0 +1,38 @@
+# Milho B3 (CCM). Tudo o que é específico do ativo fica aqui; o código não tem nada fixo.
+ativo = "milho"
+nome = "milho B3 (CCM)"
+b3_produto = "CCM"
+tamanho_contrato = 450          # sacas de 60 kg por contrato
+unidade = "R$/saca"
+dia_vencimento = 15             # convenção do B0: vence no dia 15 do mês do contrato
+descricao_llm = "the B3 corn futures contract (CCM, Brazil)"
+
+# Contexto externo (tudo defasado para t−1). tipo: "yahoo_brl" = ln(preço×PTAX), "ptax", "chuva7".
+[[contexto]]
+nome = "ret_chicago_brl"
+tipo = "yahoo_brl"
+serie = "ZC=F"
+rotulo = "Chicago corn futures return in BRL on the previous session"
+
+[[contexto]]
+nome = "var_ptax"
+tipo = "ptax"
+rotulo = "USD/BRL PTAX change on the previous day"
+
+[[contexto]]
+nome = "chuva7_br"
+tipo = "chuva7"
+polos = ["sorriso_mt", "rio_verde_go", "cascavel_pr"]
+rotulo = "7-day rainfall in the Brazilian corn belt"
+
+[[contexto]]
+nome = "chuva7_eua"
+tipo = "chuva7"
+polos = ["des_moines_ia", "champaign_il"]
+rotulo = "7-day rainfall in the US corn belt"
+
+[b0]
+# features do meta-labeling, nesta ordem
+feats = ["ret_chicago_brl", "ret1", "ret5", "vol20", "var_ptax", "chuva7_br", "chuva7_eua", "mes_sen", "mes_cos", "dias_venc"]
+# regras primárias candidatas, além de momento_1, momento_5 e sazonal: sinal de uma feature de contexto
+regras_contexto = [{ nome = "chicago_brl", feature = "ret_chicago_brl", rotulo = 'Chicago em R$' }]

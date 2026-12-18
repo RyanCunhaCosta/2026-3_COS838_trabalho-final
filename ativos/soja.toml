@@ -1,0 +1,23 @@
+# Soja B3 (SJC). Replicação: mesmo protocolo de milho e boi, configurações congeladas antes de ver dados.
+ativo = "soja"
+nome = "soja B3 (SJC)"
+b3_produto = "SJC"
+tamanho_contrato = 450          # sacas de 60 kg por contrato
+unidade = "US$/saca"
+dia_vencimento = 15             # aproximação (vence perto da metade do mês do contrato); só afeta dias_venc
+descricao_llm = "the B3 soybean futures contract (SJC, Brazil)"
+
+[[contexto]]
+nome = "ret_chicago_brl"
+tipo = "yahoo_brl"
+serie = "ZS=F"
+rotulo = "Chicago soybean futures return in BRL on the previous session"
+
+[[contexto]]
+nome = "var_ptax"
+tipo = "ptax"
+rotulo = "USD/BRL PTAX change on the previous day"
+
+[b0]
+feats = ["ret_chicago_brl", "ret1", "ret5", "vol20", "var_ptax", "mes_sen", "mes_cos", "dias_venc"]
+regras_contexto = [{ nome = "chicago_brl", feature = "ret_chicago_brl", rotulo = 'Chicago soja em R$' }]

@@ -1,0 +1,385 @@
+\documentclass[preprint,authoryear]{elsarticle}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern} % fontes vetoriais: com T1 sem isto, o texto sai em bitmap (Type 3)
+\usepackage[brazilian]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage[hidelinks]{hyperref}
+\urlstyle{same}
+
+% Padrão de escrita: todo termo em inglês vai em itálico, sempre com \en{}.
+\newcommand{\en}[1]{\emph{#1}}
+% O elsarticle fixa estes títulos em inglês.
+\abstracttitle{Resumo}
+\keywordtitle{Palavras-chave}
+
+\journal{TEDC II -- PESC/COPPE/UFRJ}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{Quando a LLM supera os métodos tradicionais? Previsão diária em futuros agrícolas da B3}
+
+\author{Ryan Cunha Costa}
+\affiliation{organization={Programa de Engenharia de Sistemas e Computação (PESC), COPPE, Universidade Federal do Rio de Janeiro},
+            city={Rio de Janeiro},
+            country={Brasil}}
+
+\begin{abstract}
+Este trabalho testa se modelos de linguagem de grande porte (LLMs) superam um método tradicional na decisão diária de compra, venda ou fora em futuros agrícolas da B3.
+O \en{baseline} é uma regra simples escolhida só no treino, com um filtro de \en{meta-labeling}.
+Comparamos esse \en{baseline} com o Time-LLM, que reprograma uma LLM congelada (GPT-2 e Qwen3-1.7B), e com uma LLM instruída (Qwen3-8B) que decide em texto.
+No milho e no boi gordo, o Time-LLM também recebeu manchetes de notícias, acompanhadas de um placebo com manchetes sorteadas entre as relevantes.
+A regra do \en{baseline} foi escolhida no treino, as demais escolhas foram feitas na validação (2023--2024), e o teste (2025 a outubro de 2026) foi avaliado uma única vez.
+Depois, o protocolo foi replicado sem alterações em café e soja.
+Na validação, o Time-LLM rendeu cerca do dobro do \en{baseline} (11 a 14\% do teto contra 6 a 8\%), mas a vantagem não se sustentou no teste.
+Na média dos quatro ativos, o Time-LLM ficou 4,0 pontos de teto abaixo do \en{baseline} (IC 95\% de $-$10,3 a +2,1), e a LLM instruída ficou 1,8 ponto abaixo ($-$8,0 a +4,5).
+Nenhuma diferença foi significativa pelo teste de McNemar.
+As manchetes sorteadas renderam o mesmo que as de maior relevância, no teste nenhuma variante com notícias superou o \en{baseline}, e o raciocínio da LLM instruída se reduziu a uma regra de momento.
+Concluímos que, nas configurações avaliadas, as LLMs não demonstraram superioridade sobre o método tradicional, e que o ganho na validação é compatível com otimismo de seleção.
+\end{abstract}
+
+\begin{keyword}
+LLM \sep Time-LLM \sep resultado negativo \sep notícias \sep commodities agrícolas
+\end{keyword}
+
+\end{frontmatter}
+
+%% ---------------------------------------------------------------
+\section{Introdução}
+\label{sec:intro}
+
+A literatura sobre LLMs na previsão de preços traz respostas otimistas e pessimistas.
+De um lado, LLMs preveem séries em \en{zero-shot} \citep{Gruver2023}, o Time-LLM reprograma uma LLM congelada com resultados competitivos \citep{Jin2024}, e o sentimento extraído de manchetes por LLMs prevê retornos de ações \citep{LopezLira2023}.
+De outro, retirar a LLM de métodos como o Time-LLM não piora a previsão \citep{Tan2024}.
+
+Parte dessa divergência é metodológica.
+Selecionar entre muitas configurações num mesmo histórico infla o desempenho aparente \citep{Harvey2016,Bailey2014}, e uma LLM treinada depois do período avaliado pode conhecer o desfecho \citep{Glasserman2023}.
+Um resultado positivo só é crível se o protocolo impedir esses dois atalhos, e um resultado negativo só é informativo se o experimento puder detectar um efeito de tamanho relevante.
+
+Este trabalho aplica esse cuidado a uma tarefa concreta: decidir, a cada pregão, se compra, vende ou fica fora de um contrato futuro agrícola da B3, com as informações públicas disponíveis até o pregão anterior.
+O estudo principal usa milho e boi gordo, e uma replicação com o mesmo protocolo usa café e soja.
+As questões de pesquisa são:
+\begin{description}
+  \item[QP1] O Time-LLM supera, fora da amostra, um \en{baseline} tradicional?
+  \item[QP2] Um \en{backbone} maior, um contexto mais rico no \en{prompt} ou uma LLM que decide em texto melhora o resultado?
+  \item[QP3] Quando há ganho, ele vem do conteúdo do texto ou do formato do \en{prompt}, da seletividade e do acaso?
+\end{description}
+As contribuições são um \en{benchmark} reprodutível com dados públicos; um protocolo com escolhas feitas no treino e na validação, teste avaliado uma vez, três sementes e placebo de notícias; e um resultado negativo medido com esse protocolo em quatro ativos.
+A Seção~\ref{sec:fundamentacao} apresenta a fundamentação, a Seção~\ref{sec:metodologia} descreve o método, a Seção~\ref{sec:resultados} traz os resultados e a discussão, e as Seções~\ref{sec:limitacoes} e~\ref{sec:conclusao} tratam das limitações, dos trabalhos futuros e da conclusão.
+
+%% ---------------------------------------------------------------
+\section{Fundamentação teórica e trabalhos relacionados}
+\label{sec:fundamentacao}
+
+\subsection{LLMs em séries temporais e texto financeiro}
+
+No Time-LLM \citep{Jin2024}, a LLM fica congelada, e uma camada treinável reprograma trechos (\en{patches}) da série em combinações de protótipos de texto no espaço de \en{embeddings} do modelo.
+Antes dos trechos vai um \en{prompt} com o domínio, a tarefa e estatísticas da janela, e uma projeção linear produz a previsão.
+Como cada variável é tratada de forma independente, a informação exógena só entra pelo \en{prompt}.
+\citet{Tan2024} mostram que, nessas arquiteturas, trocar a LLM por uma camada de atenção simples não piora a previsão, o que sugere que o ganho vem da reprogramação e não do conhecimento do modelo.
+
+No texto financeiro, o sentimento atribuído por LLMs a manchetes prevê retornos de ações \citep{LopezLira2023}.
+O raciocínio em cadeia \citep{Wei2022} faz a LLM explicitar os passos antes da resposta, o que permite inspecionar o que ela faz com as entradas.
+Modelos treinados depois do período avaliado podem conhecer o resultado \citep{Glasserman2023}, o que exige anonimizar as entradas ou avaliar depois do corte de treino.
+
+\subsection{\en{Meta-labeling} e seleção de modelos}
+
+No \en{meta-labeling} \citep{LopezDePrado2018}, um modelo primário, muitas vezes uma regra simples, propõe o lado da operação, e um modelo secundário estima se a proposta dará certo e filtra os sinais fracos.
+Aqui, ele compõe o \en{baseline}, que é barato e transparente.
+Quando muitas configurações são testadas no mesmo histórico, a melhor tende a ter desempenho inflado pelo acaso: \citet{Harvey2016} documentam esse efeito na literatura de fatores, e \citet{Bailey2014} corrigem o índice de Sharpe pelo número de tentativas.
+Por isso, neste trabalho a regra do \en{baseline} é escolhida só no treino, as configurações dos modelos de linguagem são escolhidas na validação, e o teste é avaliado uma única vez.
+
+%% ---------------------------------------------------------------
+\section{Metodologia}
+\label{sec:metodologia}
+
+\subsection{Tarefa, dados e métricas}
+
+Seja $F_t$ o preço de ajuste do contrato no pregão $t$.
+Para cada pregão $t$, cada modelo emite uma decisão $s_t \in \{+1, -1, 0\}$ (compra, venda ou fora) usando só a informação disponível até o pregão $t-1$, e o resultado, medido do ajuste de $t$ ao de $t+1$, é $\pi_t = s_t (F_{t+1} - F_t) Q$, em que $Q$ é o tamanho do contrato.
+Supomos que a posição entra e sai pelos preços de ajuste, uma aproximação de execução no fechamento sem deslizamento; a defasagem de um pregão é conservadora, porque a decisão não usa nada do próprio pregão $t$.
+O contrato negociado em $t$ é o de maior número de contratos em aberto em $t-1$, e a variação é medida no mesmo vencimento, de modo que a troca de vencimento não cria saltos.
+O teto é o resultado de quem acerta todas as decisões, $\pi^{\max}_t = |F_{t+1} - F_t|\,Q$.
+A métrica principal é o resultado acumulado como fração do teto, $\sum_t \pi_t / \sum_t \pi^{\max}_t$, que é comparável entre ativos e períodos.
+Ela mede a fração do movimento de preços capturada pelas decisões e não é retorno sobre capital nem índice de Sharpe.
+Também reportamos o acerto direcional nos pregões operados, a cobertura (fração de pregões operados) e, para comparar dois modelos, o teste de McNemar sobre os acertos nos pregões em que ambos operam \citep{McNemar1947}.
+Os custos de transação são ignorados, o que favorece os modelos que operam mais.
+
+Os ajustes diários vêm dos arquivos públicos da B3, de 2018 a outubro de 2026, e a Tabela~\ref{tab:dados} resume os quatro contratos.
+As variáveis exógenas usam só dados anteriores a $t$: o retorno em reais do mesmo produto no exterior e a variação da PTAX entre os dois últimos dias disponíveis antes de $t$, o que absorve feriados e dias sem pregão no exterior, e, conforme o ativo, a chuva somada de $t-7$ a $t-1$ nos polos produtores e o retorno do milho na B3 em $t-1$, como custo da ração do boi.
+Os períodos são fixos: treino de 2018 a 2022, com 2018 usado só como aquecimento das variáveis, validação de 2023 a 2024 e teste de janeiro de 2025 a outubro de 2026.
+
+\begin{table}[ht]
+\centering
+\caption{Contratos, variáveis exógenas e número de pregões por período. O treino não inclui o ano de aquecimento (2018).}
+\label{tab:dados}
+\footnotesize
+\begin{tabular}{@{}ll>{\raggedright\arraybackslash}p{4.1cm}rrr@{}}
+\toprule
+\textbf{Ativo} & \textbf{Contrato} & \textbf{Variáveis exógenas} & \textbf{Treino} & \textbf{Valid.} & \textbf{Teste} \\
+\midrule
+Milho & CCM, 450 sacas & milho em Chicago em R\$, PTAX, chuva de 7 dias nos polos do Brasil e dos EUA (Open-Meteo) & 992 & 499 & 457 \\
+Boi & BGI, 330 arrobas & boi gordo e boi magro na CME em R\$, PTAX, milho na B3 & 987 & 497 & 456 \\
+Café & ICF, 100 sacas & café na ICE em R\$, PTAX & 993 & 499 & 457 \\
+Soja & SJC, 450 sacas & soja em Chicago em R\$, PTAX & 987 & 496 & 457 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+As notícias, usadas só no milho e no boi, são 47.674 títulos e \en{leads} de três portais agrícolas, depois da deduplicação.
+Um léxico e a similaridade de \en{embeddings} (e5-small) com um protótipo do ativo marcaram 28.657 notícias como relevantes para o milho e 16.898 para o boi, com precisão estimada à mão de 92\% e 75\%.
+Uma notícia publicada no dia $D$ só entra na decisão do primeiro pregão posterior a $D$.
+
+\subsection{Modelos}
+
+\paragraph{B0: regra com \en{meta-labeling}}
+O modelo primário é uma regra escolhida \emph{somente} no treino entre quatro candidatas: o sinal do retorno externo em reais, o momento de 1 pregão, o momento de 5 pregões e a sazonalidade mensal.
+Cada candidata é avaliada em cada ano do treino com parâmetros estimados nos outros anos do treino (só a sazonalidade tem parâmetros), e vence a de maior acerto médio por ano.
+Venceu o momento de 5 pregões no milho e no boi, o sinal da ICE em reais no café e a sazonalidade na soja.
+O filtro secundário é uma regressão logística em \en{walk-forward} que estima se a regra vai acertar, a partir dos retornos recentes, da volatilidade, das variáveis exógenas, do mês e dos dias até o vencimento.
+Ela é re-treinada no primeiro pregão de cada mês só com os pregões cujo resultado já é conhecido, e o B0 meta opera só quando a probabilidade de acerto passa de 0,5.
+A regra pura (B0 regra) é a referência principal, e a filtrada (B0 meta) é secundária.
+
+\paragraph{T: Time-LLM}
+Implementamos uma versão enxuta do Time-LLM \citep{Jin2024}.
+A entrada é a janela normalizada dos últimos 60 log-retornos, dividida em trechos, e o alvo é o log-retorno do pregão seguinte.
+O \en{backbone} fica congelado, e só a camada de reprogramação, com 1.000 protótipos, e as projeções são treinadas, num total de cerca de 51 milhões de parâmetros.
+A previsão vira decisão por uma faixa morta: $s_t = \operatorname{sinal}(\hat{r}_{t+1})$ se $|\hat{r}_{t+1}| > k\,\sigma_{20,t}$ e $s_t = 0$ caso contrário, em que $\sigma_{20,t}$ é a volatilidade dos últimos 20 pregões e $k$ é escolhido na validação.
+Comparamos três \en{prompts}: o \textbf{original}, com domínio, tarefa e estatísticas da janela; o de \textbf{contexto}, que acrescenta as variáveis exógenas em texto, os dias até o vencimento e o mês; e o \textbf{T-news}, que acrescenta ao de contexto as 5 manchetes mais relevantes publicadas desde o último pregão.
+O \textbf{T-placebo} tem o formato do T-news, mas as 5 manchetes são sorteadas, sem reposição, entre as mesmas notícias relevantes do pregão, com o sorteio fixo por data.
+Ele controla, portanto, a ordenação por relevância, e não o conteúdo: em mediana há 7 notícias relevantes por pregão no boi e 11 a 13 no milho, e cerca de 70\% das manchetes do placebo no boi também estão no T-news (40 a 50\% no milho).
+O \en{backbone} foi escolhido numa triagem de quatro modelos na validação, com a semente 0 e o melhor $k$, pelo critério, fixado antes, da média do \% do teto nas quatro combinações de ativo principal e \en{prompt} (milho e boi, original e contexto): GPT-2 \citep{Radford2019}, Qwen2.5-0.5B, Qwen2.5-1.5B e Qwen3-1.7B \citep{Yang2025}.
+O Qwen3-1.7B (14,4\% do teto) e o GPT-2 (14,1\%) empataram dentro da margem de 2 pontos, e o GPT-2, cerca de 7 vezes mais barato em tempo de GPU, virou o principal, escolha feita antes de abrir o teste.
+
+\paragraph{L: LLM decidindo em texto}
+No terceiro braço, um modelo instruído, o Qwen3-8B quantizado (Q4\_K\_M) e servido localmente com temperatura 0, recebe a cada pregão os últimos 20 log-retornos, a volatilidade e o contexto exógeno, e responde em JSON.
+Na validação, comparamos três formatos de resposta (lado livre com opção ``fora'', lado forçado e probabilidade de alta $P$), duas versões das entradas (\en{nomeada}, com ativo e datas, e \en{anonimizada}, sem nome, datas nem preços absolutos) e o modo com raciocínio (\en{think}) contra a resposta direta.
+
+\subsection{Protocolo}
+
+A Fig.~\ref{fig:protocolo} resume o protocolo.
+Exceto a regra do B0, escolhida no treino, toda escolha foi feita na validação, com a média de três sementes (a triagem do \en{backbone} usou só a semente 0), e a Tabela~\ref{tab:config} separa, em cada braço, o que ficou fixo do que foi escolhido.
+As escolhas foram gravadas no banco de resultados antes de qualquer inferência no teste, as linhas do teste eram descartadas antes de montar os \en{prompts}, e o teste foi avaliado uma única vez por braço.
+As comparações primárias também foram definidas antes: T contra B0 regra, T-news contra T-contexto e contra B0 e, como secundária, T-news contra o placebo.
+A replicação em café e soja, sem o braço de notícias, usou o mesmo código e os mesmos critérios, definidos antes de qualquer série desses ativos ser montada.
+
+\begin{table}[ht]
+\centering
+\caption{Configuração de cada braço: o que ficou fixo e o que foi escolhido na validação.}
+\label{tab:config}
+\footnotesize
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{5.9cm}>{\raggedright\arraybackslash}p{4.4cm}@{}}
+\toprule
+\textbf{Braço} & \textbf{Fixo} & \textbf{Escolhido na validação} \\
+\midrule
+B0 & Regra primária escolhida no treino entre quatro candidatas, por validação cruzada por ano; filtro por regressão logística em \en{walk-forward}, re-treinada todo mês, que opera se a probabilidade de acerto passa de 0,5 & Nada \\
+\addlinespace
+T & Janela de 60 log-retornos, trechos de 12 com passo 6, 1.000 protótipos, dimensão 16, 8 cabeças de atenção, \en{dropout} 0,1; Adam com taxa 10\textsuperscript{$-3$}, lote 32 e erro quadrático médio, até 30 épocas com parada antecipada pelo erro na validação (paciência 5); sementes 0, 1 e 2 & $k \in \{0; 0{,}05; 0{,}1; 0{,}2; 0{,}3\}$; \en{prompt} (original ou contexto); \en{backbone}, entre quatro; par de variantes do T-news \\
+\addlinespace
+L & Qwen3-8B (Q4\_K\_M) no Ollama; temperatura 0, \en{top-k} 1, semente 0; janela de 20 log-retornos; contexto de 4.096 \en{tokens} (8.192 com raciocínio) & Formato da resposta (livre, forçado ou $P$); entradas (nomeada ou anonimizada); modo com ou sem raciocínio \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Implementação e reprodutibilidade}
+
+O código é escrito em Python 3.14, com PyTorch 2.11, transformers 5.24 e scikit-learn 1.9, e as versões de todas as dependências estão fixadas no repositório.
+O Time-LLM foi treinado numa RTX 4060 Ti de 8 GB com os algoritmos determinísticos do PyTorch ligados, de modo que a mesma semente reproduz as mesmas previsões.
+O L rodou no Ollama 0.40.19, e o identificador (\en{digest}) do modelo foi gravado com cada experimento.
+Cada experimento grava a configuração, as previsões e as perdas num banco SQLite, e o código se recusa a avaliar o teste de um braço que já tenha previsões de teste gravadas.
+Antes da entrega, refazer o treino de uma semente do T e uma amostra de chamadas do L reproduziu os valores gravados.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw=black!70, line width=0.8pt, rounded corners, align=center,
+              text width=2.4cm, minimum height=1.5cm, font=\small},
+  arr/.style={-{Stealth}, line width=0.9pt}]
+  \node[box] (tr) {\textbf{Treino}\\ 2018--2022\\ regra do B0, pesos do T, limiares das notícias};
+  \node[box, right=0.35cm of tr] (va) {\textbf{Validação}\\ 2023--2024\\ $k$, \en{prompt} (3 sementes), \en{backbone} (semente 0)};
+  \node[box, right=0.35cm of va] (pr) {\textbf{Escolhas fixadas}\\ variante, $k$ e comparações};
+  \node[box, right=0.35cm of pr] (te) {\textbf{Teste}\\ 2025--out/26\\ aberto uma vez};
+  \draw[arr] (tr) -- (va);
+  \draw[arr] (va) -- (pr);
+  \draw[arr] (pr) -- (te);
+\end{tikzpicture}
+\caption{Protocolo experimental: a regra do B0 é escolhida no treino, as demais escolhas na validação, e o teste é aberto uma única vez.}
+\label{fig:protocolo}
+\end{figure}
+
+%% ---------------------------------------------------------------
+\section{Resultados e discussão}
+\label{sec:resultados}
+
+\subsection{Validação contra teste}
+
+A Tabela~\ref{tab:principal} e a Fig.~\ref{fig:valteste} trazem o resultado principal.
+Na validação, todas as variantes do Time-LLM ficaram à frente do B0 no milho e no boi, com 11 a 14\% do teto contra 6,2\% e 8,3\%.
+No teste, a ordem se inverteu.
+No boi, o B0 regra obteve 10,0\%, e o T-contexto escolhido na validação caiu para 4,3\%.
+No milho, o B0 obteve 1,0\%, e todas as variantes do Time-LLM ficaram entre $-$4,3\% e $-$0,1\%.
+O B0, que não depende de nenhuma escolha feita na validação, manteve no boi o nível de 2023--2024.
+
+A replicação mostra o mesmo padrão.
+O T escolhido na validação ficou acima do B0 na validação do café (9,8 contra 6,4) e da soja (5,9 contra $-$9,4) e caiu no teste para 1,1 e $-$4,0.
+No café, o B0 e o L empataram no teste (11,3 e 11,2).
+Na soja, nenhuma estratégia funcionou: todas acertaram menos de 50\%, inclusive regras opostas entre si, num contrato de menor liquidez.
+
+\begin{table}[ht]
+\centering
+\caption{Resultados por ativo, em \%. Acerto conta só os pregões operados. T: média de 3 sementes; Faixa: mínimo e máximo do \% do teto no teste entre as sementes. $\star$ = variante escolhida na validação.}
+\label{tab:principal}
+\footnotesize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llrrrrrrl@{}}
+\toprule
+ & & \multicolumn{3}{c}{\textbf{Validação}} & \multicolumn{4}{c}{\textbf{Teste}} \\
+\cmidrule(lr){3-5}\cmidrule(lr){6-9}
+\textbf{Ativo} & \textbf{Estratégia} & \textbf{Cob.} & \textbf{Acerto} & \textbf{\% teto} & \textbf{Cob.} & \textbf{Acerto} & \textbf{\% teto} & \textbf{Faixa} \\
+\midrule
+\multirow{7}{*}{Milho}
+ & B0 regra (momento 5) & 100 & 52,9 & 6,2 & 100 & 52,4 & 1,0 & \\
+ & B0 meta & 54 & 55,6 & 5,5 & 61 & 47,3 & $-$6,7 & \\
+ & T GPT-2 contexto ($k$=0,05) $\star$ & 83 & 53,7 & 12,3 & 79 & 52,1 & $-$1,3 & $-$3,0 a 0,0 \\
+ & T Qwen3-1.7B original ($k$=0,1) $\star$ & 68 & 53,9 & 11,2 & 63 & 49,9 & $-$3,4 & $-$6,1 a 0,6 \\
+ & T-news GPT-2 ($k$=0,1) & 69 & 55,5 & 11,4 & 59 & 52,1 & $-$0,1 & $-$3,9 a 3,2 \\
+ & T-placebo GPT-2 ($k$=0) & 100 & 52,3 & 12,5 & 100 & 50,3 & $-$4,3 & $-$11,0 a 0,4 \\
+ & L Qwen3-8B $P$ anonimizado $\star$ & 100 & 49,9 & 6,8 & 100 & 54,0 & \textbf{6,5} & \\
+\midrule
+\multirow{7}{*}{Boi}
+ & B0 regra (momento 5) & 100 & 53,1 & 8,3 & 100 & 53,8 & \textbf{10,0} & \\
+ & B0 meta & 63 & 51,8 & 7,0 & 70 & 56,6 & 9,6 & \\
+ & T GPT-2 contexto ($k$=0,05) $\star$ & 80 & 55,1 & 12,4 & 75 & 52,2 & 4,3 & 0,8 a 7,5 \\
+ & T Qwen3-1.7B contexto ($k$=0,2) $\star$ & 57 & 56,2 & 11,9 & 51 & 50,2 & $-$1,4 & $-$4,8 a 1,5 \\
+ & T-news GPT-2 ($k$=0) & 100 & 54,6 & 13,6 & 100 & 53,4 & 8,6 & 6,4 a 12,3 \\
+ & T-placebo GPT-2 ($k$=0,05) & 84 & 55,3 & 13,6 & 84 & 53,2 & 7,3 & $-$1,3 a 13,0 \\
+ & L Qwen3-8B $P$ anonimizado $\star$ & 100 & 53,3 & 14,6 & 100 & 50,4 & $-$0,3 & \\
+\midrule
+\multirow{3}{*}{Café}
+ & B0 regra (ICE em R\$) & 100 & 49,1 & 6,4 & 100 & 52,7 & \textbf{11,3} & \\
+ & T GPT-2 original ($k$=0) $\star$ & 100 & 52,8 & 9,8 & 100 & 51,8 & 1,1 & $-$3,4 a 6,3 \\
+ & L Qwen3-8B $P$ anonimizado $\star$ & 100 & 49,7 & 11,6 & 100 & 53,0 & 11,2 & \\
+\midrule
+\multirow{3}{*}{Soja}
+ & B0 regra (sazonal) & 100 & 45,4 & $-$9,4 & 100 & 45,7 & $-$6,1 & \\
+ & T GPT-2 original ($k$=0,1) $\star$ & 67 & 50,0 & 5,9 & 61 & 48,4 & \textbf{$-$4,0} & $-$7,9 a 1,5 \\
+ & L Qwen3-8B $P$ anonimizado $\star$ & 100 & 45,6 & $-$3,3 & 100 & 45,7 & $-$8,3 & \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{figuras/val_teste.pdf}
+\caption{\% do teto na validação (cinza) e no teste (azul). Barras verticais: faixa entre as sementes do T; linha tracejada: B0 regra no teste. $\star$ = variante escolhida na validação.}
+\label{fig:valteste}
+\end{figure}
+
+\subsection{Significância e poder}
+
+Nenhuma diferença é significativa.
+O teste de McNemar contra o B0 regra dá p mediano entre sementes de 0,93 (milho), 0,94 (boi), 0,77 (café) e 0,78 (soja) para o T escolhido na validação, e p de 0,44, 0,15, 1,00 e 1,00 para o L.
+Para medir o tamanho das diferenças, calculamos, depois de abrir o teste, intervalos de confiança por \en{bootstrap} em blocos móveis de 10 pregões (10.000 reamostragens, mesmo calendário para os quatro ativos).
+No T, o \en{bootstrap} reamostra o resultado diário médio das três sementes, sem incluir a variação entre elas; no L, reamostra a série diária da única execução, que é determinística com temperatura 0.
+As sementes medem a variação do treino, não amostras independentes do mercado.
+Os blocos de 10 pregões cobrem cerca de duas semanas; as diferenças diárias de resultado têm autocorrelação abaixo de 0,17 em módulo até a defasagem 10, e blocos de 1, 5 e 20 pregões mudam os limites dos intervalos em no máximo 0,6 ponto.
+Na média dos quatro ativos, o T fica 4,0 pontos de teto abaixo do B0 (IC 95\% de $-$10,3 a +2,1), e o L fica 1,8 ponto abaixo ($-$8,0 a +4,5).
+O único intervalo que quase exclui o zero é desfavorável à LLM: no boi, o L fica 10,3 pontos abaixo do B0 ($-$20,6 a +0,3).
+
+Um resultado negativo só é informativo se o experimento puder detectar um efeito relevante.
+Supondo pregões independentes e um acerto de referência de 50\%, com cerca de 455 pregões por ativo, poder de 80\% e $\alpha = 5\%$, o menor desvio detectável no acerto é de 6,6 pontos (de 50\% para 56,6\%), e de 3,3 pontos com os quatro ativos juntos.
+Essa conta não incorpora a dependência temporal, a cobertura abaixo de 100\% nem o pareamento do McNemar, e é uma referência exploratória, não o poder efetivo dos testes feitos.
+Em \% do teto, o menor efeito detectável na média dos quatro ativos, aproximado por 2,8 vezes o desvio-padrão do \en{bootstrap} da diferença (1,96 + 0,84, para $\alpha = 5\%$ bilateral e poder de 80\%) e sem a variação entre sementes, é de cerca de 9 pontos, maior que a vantagem de 4 a 6 pontos que a validação sugeria.
+O teste, portanto, não teria poder para confirmar essa vantagem com significância.
+O que ele mostra é que a estimativa pontual se inverteu e que o intervalo do T exclui vantagens acima de 2,1 pontos de teto.
+A falta de significância não indica equivalência: o intervalo do L admite vantagem de até 4,5 pontos.
+
+\subsection{QP1: otimismo de seleção}
+
+A queda entre validação e teste atinge só os modelos com escolhas feitas na validação.
+O padrão é compatível com otimismo de seleção \citep{Harvey2016,Bailey2014}: escolher $k$ numa grade de 5 valores, o \en{prompt} e o \en{backbone}, com cerca de 500 pregões e um desvio-padrão de quase 3 pontos entre sementes, basta para produzir uma vantagem aparente desse tamanho.
+O experimento não isola esse mecanismo, porque não separa a contribuição de cada escolha, mas uma análise exploratória, feita só na validação e depois do teste, é coerente com ele.
+Com 10 sementes em vez de 3, o T-contexto do boi cai de 12,4\% para 9,9\% do teto (desvio-padrão de 3,0 e amplitude de 5,6 a 16,8), contra 8,3\% do B0, e a variante escolhida no boi teria sido a original.
+
+\subsection{QP2: \en{backbone} maior e LLM decidindo em texto}
+
+O Qwen3-1.7B, com um \en{backbone} cerca de 14 vezes maior, ficou abaixo do GPT-2 no teste ($-$1,4 no boi e $-$3,4 no milho), com cerca de 7 vezes mais tempo de GPU.
+As duas configurações saíram da mesma seleção, e essa comparação não é independente.
+O resultado é coerente com \citet{Tan2024}: neste uso, o conhecimento do \en{backbone} não se converte em previsão.
+
+No braço L, o formato de resposta pesou mais que o conteúdo.
+Com a opção ``fora'', o Qwen3-8B quase nunca operou, e com o lado forçado as versões nomeada e anonimizada concordaram em só 43\% dos pregões do milho.
+A probabilidade de alta foi o formato mais estável (78 a 82\% de concordância), e a versão anonimizada com $s_t = \operatorname{sinal}(P - 0{,}5)$ foi a escolhida para o teste.
+O modo \en{think}, numa amostra de 100 pregões por ativo, acertou menos que a resposta direta (45,2\% contra 49,0\% no milho e 50,0\% contra 54,0\% no boi), levando cerca de 350 vezes mais tempo por pregão.
+Os raciocínios repetem quase sempre a mesma conta, $P = \Phi(\mu/\sigma)$ com a média e o desvio-padrão dos 20 retornos, e essa regra aplicada sem LLM coincide com o lado do \en{think} em 86\% (milho) e 97\% (boi) dos pregões.
+No teste, o L superou o B0 só no milho (6,5 contra 1,0), empatou no café e ficou abaixo no boi e na soja, alternância coerente com a ausência de sinal próprio.
+
+\subsection{QP3: o conteúdo das notícias}
+
+Na validação, as 5 manchetes de maior relevância não superaram as 5 sorteadas.
+No boi, o T-news e o T-placebo chegaram a 13,6\% do teto, e no milho o placebo foi melhor (12,5\% contra 11,4\%).
+No teste, o T-news ficou à frente do placebo (8,6\% contra 7,3\% no boi e $-$0,1\% contra $-$4,3\% no milho) e do T-contexto, que não tem manchetes (4,3\% no boi e $-$1,3\% no milho), mas as faixas entre sementes se sobrepõem, e o T-news ficou abaixo do B0 nos dois ativos.
+Como o placebo sorteia entre as mesmas notícias relevantes, a comparação com ele mede o valor da ordenação; o valor do conteúdo aparece na comparação com o T-contexto, que na validação foi mista (13,6\% contra 12,4\% no boi e 11,4\% contra 12,3\% no milho).
+As matrizes de confusão da validação mostram o mesmo perfil direcional no T-contexto, no T-news e no placebo: no boi, as compras acertam 57 a 58\% e as vendas 53 a 55\%, coerente com a alta da arroba no período.
+No L, o mesmo placebo, explorado só na validação, rendeu mais que as manchetes de maior relevância no milho (9,7\% contra 2,7\%), e no boi as manchetes não superaram a versão sem notícias (14,4\% contra 16,5\%).
+
+Duas análises sem modelo explicam por quê.
+O tom de cada dia, dado pela maioria dos verbos de preço nas manchetes (sobe, avança contra cai, recua), acerta a direção do pregão seguinte do boi em 55,0\% dos dias do treino, o mesmo acerto do momento, porque as manchetes descrevem o pregão anterior; no milho, o tom não tem sinal (49,9\%).
+Um estudo de evento com 20 temas de notícias por ativo, erros de Newey-West \citep{Newey1987} e correção de Benjamini-Hochberg \citep{Benjamini1995} não encontrou, entre 184 testes, nenhum com q $<$ 0,10.
+Sem o placebo, o ganho do T-news sobre o T-contexto no boi da validação teria sido atribuído à seleção das manchetes.
+
+\subsection{Custo e vazamento}
+
+O B0 roda em segundos numa CPU, cada semente do Time-LLM com GPT-2 treina em 3 a 4 minutos, e o L leva menos de 1 segundo por pregão (cerca de 2 minutos com raciocínio).
+O GPT-2 foi treinado com dados anteriores a 2019, e no Time-LLM a série entra como trechos numéricos, sem datas nem preços em texto.
+Os modelos Qwen3 foram lançados em 2025 \citep{Yang2025}, e a data de corte do seu treino não é divulgada, então ele pode cobrir os primeiros meses do teste; isso vale para o Qwen3-1.7B no T e para o Qwen3-8B no L.
+No L, as entradas são anonimizadas, e uma sonda que pedia o preço de ajuste em datas da validação errou mais que repetir o último preço de 2022.
+Isso reduz o risco de contaminação, mas não o elimina.
+Como o resultado é negativo, um vazamento residual só reforçaria a conclusão, porque inflaria o desempenho da LLM.
+
+%% ---------------------------------------------------------------
+\section{Limitações e trabalhos futuros}
+\label{sec:limitacoes}
+
+O teste tem cerca de 455 pregões por ativo e não detecta diferenças de 2 a 3 pontos no acerto.
+Os intervalos por \en{bootstrap} foram calculados depois de abrir o teste e servem para dimensionar as diferenças, não para confirmá-las.
+O McNemar ignora a diferença de cobertura entre os modelos; por isso a comparação principal é feita em \% do teto.
+O estudo cobre quatro contratos agrícolas de uma única bolsa, com 22 meses de teste, e o resultado não se generaliza automaticamente a outros mercados.
+Há um único horizonte (diário) e um único modelo no braço L, pequeno, quantizado e sem ferramentas, e o modo com raciocínio só foi avaliado numa amostra da validação.
+O resultado ignora custos de transação e liquidez, o que favorece quem opera mais, e a soja é menos líquida que os demais ativos.
+O placebo sorteia entre as mesmas notícias relevantes e por isso controla a ordenação, não o conteúdo; um placebo com manchetes de outro ativo ou de outra data isolaria o conteúdo.
+A seleção das notícias tem precisão estimada de 75\% no boi; um classificador com seleção de atributos, como o de \citet{Araujo2019} para textos, poderia aumentá-la.
+
+Os próximos passos são as manchetes no \en{prompt} da LLM instruída, com o mesmo placebo, uma LLM com ferramentas para consultar indicadores e notícias travadas em $t-1$ e modelos maiores, que exigem avaliação prospectiva por causa do vazamento \citep{Glasserman2023}.
+Horizontes mais longos merecem um teste próprio: na validação, o momento de 5 pregões rendeu 23 a 29\% do teto com decisões semanais, contra 6 a 8\% no diário, e o L acompanhou o momento.
+Um novo período de teste dimensionado por uma análise de poder feita antes permitiria detectar vantagens de 2 a 3 pontos de acerto.
+
+%% ---------------------------------------------------------------
+\section{Conclusão}
+\label{sec:conclusao}
+
+Num protocolo com escolhas feitas no treino e na validação, teste avaliado uma única vez, três sementes e placebo, nem o Time-LLM nem uma LLM instruída superaram uma regra simples escolhida no treino na decisão diária em quatro futuros agrícolas da B3.
+O ganho de 4 a 6 pontos de teto que o Time-LLM mostrava na validação desapareceu no teste, e a replicação em café e soja repetiu esse padrão.
+Um \en{backbone} maior não ajudou, o raciocínio da LLM instruída se reduziu a uma regra de momento, e, nas configurações avaliadas, as manchetes não produziram ganho consistente sobre o modelo sem notícias nem sobre o \en{baseline}.
+Para a pergunta do título, a resposta deste estudo é que, nas configurações avaliadas, com horizonte diário e informação pública defasada de um pregão, as LLMs não demonstraram superioridade sobre o método tradicional, e sem o placebo a seleção das manchetes teria parecido útil.
+
+%% ---------------------------------------------------------------
+\section*{Disponibilidade de código e dados}
+
+O código, a configuração dos ativos, os dados brutos e o banco de resultados estão no repositório público do trabalho:
+\url{https://github.com/RyanCunhaCosta/PESC-COS838-trabalho-final}.
+As notícias ficam fora do repositório por conterem textos de terceiros, e só os títulos, os \en{leads} e as datas foram guardados.
+
+\bibliographystyle{elsarticle-harv}
+\bibliography{referencias}
+
+\end{document}
